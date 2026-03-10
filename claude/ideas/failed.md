@@ -1,0 +1,103 @@
+# Failed Ideas — Dead Ends with Reasons
+
+Ideas tried and conclusively rejected. Do NOT retry these without a fundamentally new approach.
+
+## Architecture
+
+### JumpReLU (exp017)
+- **What**: Per-feature learned thresholds with rectangle function STE
+- **Result**: Best recovered=0.665 vs BatchTopK's 0.887. Training L0 tracks target but eval L0 drops 20-40%.
+- **Why it fails**: Per-feature thresholds don't learn well in 5-min budget with 4608 features. BatchTopK is conclusively superior.
+
+### Switch SAE / MoE routing (exp032-033)
+- **What**: MoE-style routing to expert sub-SAEs (arXiv:2410.08201)
+- **Result**: Routing overhead costs 15-32% of training steps. All variants worse L2 than baseline. 8-expert version catastrophic (rec=-0.616).
+- **Why it fails**: Router computation + load-balancing overhead too costly for 5-min training budget. Might work with longer budgets.
+
+### Matryoshka + BatchTopK (exp030)
+- **What**: Hierarchical prefix loss groups on BatchTopK features
+- **Result**: Kills alive (2 groups: 0.49, 3 groups: 0.44, 4 groups: 0.36)
+- **Why it fails**: Matryoshka prefix-loss conflicts with BatchTopK's even feature distribution. Features in later groups get starved.
+
+### Subspace-constrained init (exp032)
+- **What**: Initialize decoder within PCA subspace of activations (arXiv:2508.16929)
+- **Result**: Catastrophic — 96% dead features, L0=5, rec=-0.21
+- **Why it fails**: PCA-subspace features are inherently correlated. BatchTopK assumes diverse features. Even with scaled-down encoder (0.1x), features collapse.
+
+### Resampling (exp006)
+- **What**: Periodically reinitialize dead features based on worst-reconstructed examples
+- **Result**: Catastrophic performance degradation
+- **Why it fails**: Disrupts BatchTopK's batch-level selection mechanism
+
+## Optimization
+
+### Lion optimizer (exp027)
+- **What**: Sign-based optimizer (Chen et al. 2023)
+- **Result**: 82-90% dead features, catastrophic
+- **Why it fails**: Sign updates too aggressive for SAE training — kills feature diversity immediately
+
+### Higher beta1 (beta1=0.95, exp010)
+- **What**: Increase Adam momentum
+- **Result**: recovered<0.25, catastrophic
+- **Why it fails**: Too much momentum smoothing prevents features from specializing
+
+### Encoder LR 2x (exp010)
+- **What**: Higher LR for encoder vs decoder
+- **Result**: recovered<0.25, catastrophic
+- **Why it fails**: Encoder-decoder LR mismatch destabilizes training
+
+### Gradient accumulation (exp019-020)
+- **What**: Accumulate gradients over 2-4 batches before optimizer step
+- **Result**: alive=0.984 but rec=0.758 (half optimizer steps in same budget)
+- **Why it fails**: Halves number of optimizer steps in fixed time budget. The step count reduction hurts more than batch size increase helps.
+
+### PCA initialization (exp019)
+- **What**: Initialize encoder/decoder from PCA components of activations
+- **Result**: Catastrophic
+- **Why it fails**: PCA components are ordered by variance, not sparsity. Creates highly correlated initial features.
+
+### Tied encoder-decoder (exp019)
+- **What**: Encoder = Decoder^T (shared weights)
+- **Result**: Catastrophic
+- **Why it fails**: Encoder and decoder need different properties — encoder for sparse coding, decoder for reconstruction
+
+## Regularization
+
+### Decoder orthogonality loss (exp029-031)
+- **What**: L2 penalty on off-diagonal decoder weight correlations
+- **Result**: Multi-seed validation: p=0.41 (not significant). "Consistent signal" across 2 runs was noise.
+- **Why it fails**: With BatchTopK's even distribution, decoder columns don't overlap enough for orthogonality to matter.
+
+### Encoder dropout (exp021)
+- **What**: Dropout on encoder activations during training
+- **Result**: At p=0.2, alive=0.989 but rec=0.526 — extreme tradeoff
+- **Why it fails**: Dropout kills reconstruction quality. Any alive improvement is offset.
+
+### Encoder weight decay (exp029)
+- **What**: L2 regularization on encoder weights
+- **Result**: No improvement
+- **Why it fails**: Encoder weights are already implicitly regularized by decoder norm constraint
+
+## Training schedule
+
+### Cosine LR schedule (exp010-011, 019-020)
+- **What**: Cosine annealing instead of linear warmdown
+- **Result**: Multi-seed: rec=0.883±0.020, alive=0.862±0.033. Delta vs linear warmdown: rec+0.008, alive-0.030 (not significant)
+- **Why it fails**: Linear warmdown is simpler and equally effective
+
+### K up-annealing (exp029)
+- **What**: Start with low k, increase to target
+- **Result**: No improvement
+- **Why it fails**: Features learned at low k don't transfer well to high k regime
+
+### Longer warmup (exp019)
+- **What**: Extended warmup beyond 1000 steps
+- **Result**: No improvement
+- **Why it fails**: 1000 steps is sufficient for this training budget
+
+## Initialization
+
+### Orthogonal init (exp021-022)
+- **What**: Orthogonal initialization for encoder/decoder weights
+- **Result**: Consistent tradeoff: rec +0.036 but alive -0.105. Not a frontier shift.
+- **Why it fails**: Orthogonal features are better at reconstruction but worse at diverse coverage. Net effect is a tradeoff, not improvement.
