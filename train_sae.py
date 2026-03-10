@@ -139,7 +139,7 @@ def remove_gradient_parallel_to_decoder_directions(decoder_weight, decoder_grad,
 # ---------------------------------------------------------------------------
 
 # Architecture
-EXPANSION = 4               # dict_size = EXPANSION * ACTIVATION_DIM
+EXPANSION = 3               # dict_size = EXPANSION * ACTIVATION_DIM
 K = 80                      # number of active features per token (average for BatchTopK)
 
 # Optimization
@@ -171,6 +171,7 @@ def parse_args():
     p.add_argument('--warmup-ratio', type=float, default=None, help='Override WARMUP_RATIO')
     p.add_argument('--warmdown-ratio', type=float, default=None, help='Override WARMDOWN_RATIO')
     p.add_argument('--tag', type=str, default='', help='Run identifier (printed in summary)')
+    p.add_argument('--seed', type=int, default=42, help='Random seed')
     return p.parse_args()
 
 _args = parse_args()
@@ -188,8 +189,8 @@ LAYER = _args.layer if _args.layer is not None else DEFAULT_LAYER
 # ---------------------------------------------------------------------------
 
 t_start = time.time()
-t.manual_seed(42)
-t.cuda.manual_seed(42)
+t.manual_seed(_args.seed)
+t.cuda.manual_seed(_args.seed)
 device = f"cuda:{GPU}"
 autocast_ctx = t.amp.autocast(device_type="cuda", dtype=t.bfloat16)
 
