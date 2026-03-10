@@ -131,7 +131,7 @@ def remove_gradient_parallel_to_decoder_directions(decoder_weight, decoder_grad,
 # ---------------------------------------------------------------------------
 
 # Architecture
-EXPANSION = 16              # dict_size = EXPANSION * ACTIVATION_DIM
+EXPANSION = 8               # dict_size = EXPANSION * ACTIVATION_DIM
 K = 64                      # number of active features per token
 
 # Optimization
