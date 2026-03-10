@@ -135,7 +135,7 @@ EXPANSION = 4               # dict_size = EXPANSION * ACTIVATION_DIM
 K = 64                      # number of active features per token
 
 # Optimization
-LR = None                   # None = auto: 2e-4 / sqrt(dict_size / 2^14)
+LR = 7.54e-4                # 2x auto-LR (auto=3.77e-4 for exp=4)
 WARMUP_RATIO = 0.015        # fraction of time budget for LR warmup
 WARMDOWN_RATIO = 0.2        # fraction of time budget for LR decay
 FINAL_LR_FRAC = 0.0         # final LR as fraction of initial
