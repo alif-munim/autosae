@@ -33,11 +33,12 @@ from prepare_sae import (
 )
 
 # ---------------------------------------------------------------------------
-# SAE Architecture
+# SAE Architecture — BatchTopK
 # ---------------------------------------------------------------------------
 
-class AutoEncoderTopK(nn.Module):
-    """Top-K Sparse Autoencoder (Gao et al., 2024)."""
+class BatchTopKSAE(nn.Module):
+    """Batch Top-K SAE: top-k across the entire batch during training,
+    threshold-based during inference. Distributes feature usage more evenly."""
 
     def __init__(self, activation_dim, dict_size, k):
         super().__init__()
@@ -58,22 +59,29 @@ class AutoEncoderTopK(nn.Module):
             self.encoder.weight.data = self.decoder.weight.T.clone()
             self.encoder.bias.zero_()
 
-    def encode(self, x, return_topk=False):
+    def encode(self, x, return_topk=False, use_threshold=True):
         pre_acts = F.relu(self.encoder(x - self.b_dec))
-        topk = pre_acts.topk(self.k, sorted=False, dim=-1)
 
-        buffer = t.zeros_like(pre_acts)
-        acts = buffer.scatter_(dim=-1, index=topk.indices, src=topk.values)
+        if use_threshold and self.threshold >= 0:
+            # Inference mode: use learned threshold
+            acts = pre_acts * (pre_acts > self.threshold)
+        else:
+            # Training mode: batch-level top-k
+            batch_size = x.shape[0]
+            total_k = self.k * batch_size
+            flattened = pre_acts.flatten()
+            topk = flattened.topk(total_k, sorted=False)
+            acts = t.zeros_like(flattened).scatter_(-1, topk.indices, topk.values).reshape(pre_acts.shape)
 
         if return_topk:
-            return acts, topk.values, topk.indices, pre_acts
+            return acts, pre_acts
         return acts
 
     def decode(self, f):
         return self.decoder(f) + self.b_dec
 
     def forward(self, x, output_features=False):
-        f = self.encode(x)
+        f = self.encode(x, use_threshold=True)
         x_hat = self.decode(f)
         if output_features:
             return x_hat, f
@@ -132,7 +140,7 @@ def remove_gradient_parallel_to_decoder_directions(decoder_weight, decoder_grad,
 
 # Architecture
 EXPANSION = 4               # dict_size = EXPANSION * ACTIVATION_DIM
-K = 64                      # number of active features per token
+K = 80                      # number of active features per token (average for BatchTopK)
 
 # Optimization
 LR = 7.54e-4                # 2x auto-LR (auto=3.77e-4 for exp=4)
@@ -140,7 +148,7 @@ WARMUP_RATIO = 0.015        # fraction of time budget for LR warmup
 WARMDOWN_RATIO = 0.2        # fraction of time budget for LR decay
 FINAL_LR_FRAC = 0.0         # final LR as fraction of initial
 AUXK_ALPHA = 1 / 32         # auxiliary loss weight for dead features
-DEAD_FEATURE_THRESHOLD = 50_000      # tokens before a feature is "dead" (lowered from 10M to engage aux loss early)
+DEAD_FEATURE_THRESHOLD = 50_000      # tokens before a feature is "dead"
 THRESHOLD_BETA = 0.999       # EMA decay for inference threshold
 THRESHOLD_START_STEP = 1000  # start updating threshold after this many steps
 
@@ -195,9 +203,9 @@ if LR is None:
     lr = 2e-4 / (DICT_SIZE / 2**14) ** 0.5
 else:
     lr = LR
-print(f"SAE config: layer={LAYER}, dict_size={DICT_SIZE}, k={K}, lr={lr:.6f}")
+print(f"BatchTopK SAE config: layer={LAYER}, dict_size={DICT_SIZE}, k={K}, lr={lr:.6f}")
 
-sae = AutoEncoderTopK(ACTIVATION_DIM, DICT_SIZE, K).to(device)
+sae = BatchTopKSAE(ACTIVATION_DIM, DICT_SIZE, K).to(device)
 num_params = sum(p.numel() for p in sae.parameters())
 print(f"SAE parameters: {num_params:,} ({num_params/1e6:.1f}M)")
 
@@ -241,17 +249,17 @@ while True:
 
     # --- Forward pass ---
     with autocast_ctx:
-        f, top_acts, top_indices, post_relu = sae.encode(x, return_topk=True)
+        # BatchTopK: use_threshold=False for batch-level selection during training
+        f, post_relu = sae.encode(x, return_topk=True, use_threshold=False)
         x_hat = sae.decode(f)
 
         # Reconstruction loss
         residual = x - x_hat
         l2_loss = residual.pow(2).sum(dim=-1).mean()
 
-        # Update dead feature tracking
+        # Update dead feature tracking — use which features actually fired
         batch_size = x.shape[0]
-        did_fire = t.zeros(DICT_SIZE, dtype=t.bool, device=device)
-        did_fire[top_indices.flatten()] = True
+        did_fire = (f != 0).any(dim=0)
         num_tokens_since_fired += batch_size
         num_tokens_since_fired[did_fire] = 0
 
@@ -294,13 +302,13 @@ while True:
     # Update inference threshold via EMA
     if step > THRESHOLD_START_STEP:
         with t.no_grad():
-            active = top_acts.clone()
-            active[active <= 0] = float("inf")
-            min_act = active.min(dim=1).values.float().mean()
-            if sae.threshold < 0:
-                sae.threshold.fill_(min_act)
-            else:
-                sae.threshold.lerp_(min_act, 1 - THRESHOLD_BETA)
+            active = f[f > 0]
+            if active.numel() > 0:
+                min_act = active.min().float()
+                if sae.threshold < 0:
+                    sae.threshold.fill_(min_act)
+                else:
+                    sae.threshold.lerp_(min_act, 1 - THRESHOLD_BETA)
 
     # Initialize decoder bias on first step (geometric median)
     if step == 0:
