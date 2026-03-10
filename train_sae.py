@@ -145,7 +145,7 @@ K = 80                      # number of active features per token (average for B
 # Optimization
 LR = 7.54e-4                # 2x auto-LR (auto=3.77e-4 for exp=4)
 WARMUP_RATIO = 0.015        # fraction of time budget for LR warmup
-WARMDOWN_RATIO = 0.2        # fraction of time budget for LR decay
+WARMDOWN_RATIO = 0.3        # fraction of time budget for LR decay
 FINAL_LR_FRAC = 0.0         # final LR as fraction of initial
 AUXK_ALPHA = 1 / 32         # auxiliary loss weight for dead features
 DEAD_FEATURE_THRESHOLD = 50_000      # tokens before a feature is "dead"
