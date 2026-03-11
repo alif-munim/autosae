@@ -1,12 +1,12 @@
 # Research Agenda — mar10
 
-## Committed config (exp043, promoted to train_sae.py)
-- **Soft-whitened Boosted BatchTopK**: Primary (exp=2, k=70, 3 min) + Residual (exp=1, k=10, 2 min), 60% budget split
-- Soft PCA whitening with eps=0.1 decorrelates activations before SAE
-- Combined dict_size=3456, LR=7.54e-4/auto, warmdown=0.3, auxk_alpha=1/32, dead_thresh=50K
-- Mean (8 seeds, layer 13): alive=1.000±0.000, recovered=0.950±0.002, var=0.987, L0=80.0
-- **ALL TARGETS MET BY LARGE MARGINS:** alive>0.5 (1.000), recovered>0.85 (0.950), L0 30-80 (80.0), var>0.95 (0.987)
-- **4x tighter noise band** than previous config (±0.002 vs ±0.008)
+## Committed config (exp048, promoted to train_sae.py)
+- **Soft-whitened Boosted BatchTopK**: Primary (exp=2, k=70, 3 min) + Residual (exp=2, k=10, 2 min), 60% budget split
+- Soft PCA whitening with eps=0.03 decorrelates activations before SAE
+- Combined dict_size=4608, LR=7.54e-4/auto, warmdown=0.3, auxk_alpha=1/32, dead_thresh=50K
+- Mean (8 seeds, layer 13): alive=1.000±0.000, recovered=0.960±0.002, var=0.987, L0=80.0
+- **ALL TARGETS MET BY LARGE MARGINS:** alive>0.5 (1.000), recovered>0.85 (0.960), L0 30-80 (80.0), var>0.95 (0.987)
+- **+0.010 rec over boost_exp=1** (t=8.58, p<0.001)
 - **Cross-layer (exp040, without whitening): 8/8 layers meet rec>0.85 AND alive>0.5**. Mean rec=0.968.
 
 ## What we've learned
@@ -86,18 +86,20 @@
 - [x] Partial whitening — broken eval (042)
 - [x] **Soft whitening 8-seed validation** — CONFIRMED: rec=0.950±0.002, alive=1.000 (043). Promoted to train_sae.py.
 
-### Cross-layer whitening (044–046)
+### Cross-layer whitening & residual exp=2 (044–048)
 - [x] **Soft whitening cross-layer** — ALL 8 layers improve with whitening (corrected analysis, 044)
 - [x] **Eps sweep** — eps=0.03 optimal for L13, whitening helps L25 too (045)
-- [ ] **Original-space loss** — testing if original-space L2 loss helps (046, in progress)
+- [x] **Original-space loss** — DEAD END, hurts rec -0.009 on L13 (046)
+- [x] **eps=0.03 validation** — rec=0.953±0.003, not significant vs 0.1 (047a)
+- [x] **Residual exp=2 + whitening (4 seeds)** — rec=0.961±0.001 BREAKTHROUGH (047b)
+- [x] **Residual exp=2 + whitening 8-seed validation** — CONFIRMED: rec=0.960±0.002 (p<0.001). Promoted. (048)
 
 ## What to try next
-1. **Update eps to 0.03**: Marginal but consistent improvement over 0.1. Promote to train_sae.py.
-2. **Soft whitening + residual exp=2**: Residual exp=2 gave +0.010 rec. Combined with soft whitening, could push further.
-3. **Multi-seed validation with eps=0.03**: Confirm the eps=0.03 improvement is real (not noise).
-4. **Longer training budget**: 10-minute run to see if frontier shifts fundamentally.
-5. **Cross-model validation**: Test soft-whitened boosted SAE on Qwen3.5-0.8B.
-6. **Contrastive auxiliary loss** (BLOCKED): Needs sequential token pairs.
+1. **Cross-layer validation of residual exp=2**: Test BOOST_EXPANSION=2 + whitening across all 8 layers (exp049, script ready).
+2. **Residual sweep**: Sweep residual k (5, 15, 20), residual exp=3, budget split (50/50), primary k=80, primary exp=3 (exp050, script ready).
+3. **Longer training budget**: 10-minute run to see if frontier shifts fundamentally.
+4. **Cross-model validation**: Test soft-whitened boosted SAE on Qwen3.5-0.8B.
+5. **Contrastive auxiliary loss** (BLOCKED): Needs sequential token pairs.
 
 ## Session notes
 - **train_sae.py**: Soft-whitened boosted SAE config (exp043). Two-phase training with BoostedSAE + SoftWhitenedSAE wrappers.

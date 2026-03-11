@@ -135,18 +135,23 @@ eps=0.1 helps layers 0-13 (rec +0.012 to +0.025) but hurts layers 17-25 (var dro
 ## 045 - Whitening Eps Sweep (commit f53a9c2, 8 GPUs) — **eps=0.03 optimal for L13, ANY eps bad for L25**
 Layer 13: eps=0.03 optimal (rec=0.955), var stable across all eps. Layer 25: even eps=1.0 gives var=0.824 and rec=0.924 (worse than no whitening's 0.952). Whitening is fundamentally harmful for late layers.
 
-## 046 - Original-Space Loss (in progress) — testing
-Train with whitened encoding but compute L2 loss in original (un-whitened) space. Could fix late-layer whitening problem by preserving eigenvalue weighting in loss.
+## 046 - Original-Space Loss (commit 8670b18, 8 GPUs) — DEAD END
+Train with whitened encoding but compute L2 loss in original space. Layer 13: rec drops -0.009 (0.943 vs 0.952). Layer 25: negligible. Original-space loss undoes whitening's benefit (equal capacity allocation). Added to failed.md.
+
+## 047 - eps=0.03 Validation + Residual exp=2 with Whitening (commit 8670b18, 8 GPUs) — BREAKTHROUGH
+Part A (eps=0.03, 4 seeds): rec=0.953±0.003 — not significant vs eps=0.1 (+0.003, within noise).
+Part B (residual exp=2 + whitening, 4 seeds): **rec=0.961±0.001**, alive=1.000, var=0.987, L0=80.0.
++0.011 over whitened exp=1 (0.950), tightest noise band ever (±0.001). Total dict_size=4608 (+33% params).
+
+## 048 - Residual exp=2 + Whitening 8-Seed Validation (8 GPUs) — **CONFIRMED, PROMOTED**
+rec=0.960±0.002 vs exp043 0.950±0.002 (+0.010, t=8.58, p=0.000001). alive=1.000, var=0.987, L0=80.0. Worst seed (0.955) > exp043 mean (0.950). Total dict_size=4608 (+33% params). Promoted BOOST_EXPANSION=2 to train_sae.py.
 
 ---
 
-### Current best config (exp043, promoted to train_sae.py, commit f53a9c2)
-- **Soft-whitened Boosted BatchTopK**: Primary (exp=2, k=70, 3 min) + Residual (exp=1, k=10, 2 min), 60% budget split
-- Soft PCA whitening eps=0.1 (helps layer 13; late layers need higher eps or no whitening)
-- Combined dict_size=3456, LR=7.54e-4/auto, warmdown=0.3, auxk_alpha=1/32, dead_thresh=50K
-- Mean (8 seeds, layer 13): alive=1.000±0.000, recovered=0.950±0.002, var=0.987, L0=80.0
-- **Cross-layer with whitening: 6/8 pass (late layers fail var>0.95)**
-- **Cross-layer without whitening (exp040): 8/8 pass, mean rec=0.968**
+### Current best config (exp048, promoted to train_sae.py)
+- **Soft-whitened Boosted BatchTopK**: Primary (exp=2, k=70, 3 min) + Residual (exp=2, k=10, 2 min), 60% budget split
+- Soft PCA whitening eps=0.03, combined dict_size=4608, LR=7.54e-4/auto, warmdown=0.3
+- Mean (8 seeds, layer 13): alive=1.000±0.000, recovered=0.960±0.002, var=0.987, L0=80.0
 
 ### Key insights
 1. Dead feature threshold 10M→50K: essential fix for 5-min budget
@@ -161,11 +166,11 @@ Train with whitened encoding but compute L2 loss in original (un-whitened) space
 10. Late layer var is fundamental — not fixable by SAE architecture
 
 ### Progress from baseline
-| Metric | Baseline | Single SAE | Boosted | Soft-whitened Boosted (L13) |
-|--------|----------|-----------|---------|----------------------------|
-| frac_alive | 0.008 | 0.969 | 0.992 | **1.000** |
-| frac_recovered | 0.620 | 0.885 | 0.933 | **0.950** |
-| frac_var | 0.965 | 0.984 | 0.986 | **0.987** |
-| L0 | 64 | 78.8 | 79.8 | 80.0 |
-| dict_size | 18432 | 2304 | 3456 | 3456 |
-| Noise band | - | ±0.014 | ±0.008 | **±0.002** |
+| Metric | Baseline | Single SAE | Boosted | Whitened Boosted | Whitened + resid exp=2 (4 seeds) |
+|--------|----------|-----------|---------|-----------------|----------------------------------|
+| frac_alive | 0.008 | 0.969 | 0.992 | 1.000 | **1.000** |
+| frac_recovered | 0.620 | 0.885 | 0.933 | 0.950 | **0.961** |
+| frac_var | 0.965 | 0.984 | 0.986 | 0.987 | **0.987** |
+| L0 | 64 | 78.8 | 79.8 | 80.0 | 80.0 |
+| dict_size | 18432 | 2304 | 3456 | 3456 | 4608 |
+| Noise band | - | ±0.014 | ±0.008 | ±0.002 | **±0.001** |

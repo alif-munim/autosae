@@ -27,7 +27,7 @@ import torch.nn.functional as F
 import einops
 
 from prepare_sae import (
-    TIME_BUDGET, ACTIVATION_DIM, BATCH_SIZE, DEFAULT_LAYER,
+    TIME_BUDGET, ACTIVATION_DIM, BATCH_SIZE, DEFAULT_LAYER, MODEL_NAME,
     make_activation_loader, evaluate_sae, get_model_and_submodule,
     load_norm_factor,
 )
@@ -217,7 +217,7 @@ def remove_gradient_parallel_to_decoder_directions(decoder_weight, decoder_grad,
 EXPANSION = 2               # dict_size = EXPANSION * ACTIVATION_DIM
 K = 70                      # primary SAE: active features per token
 BOOST_K = 10                # residual SAE: active features
-BOOST_EXPANSION = 1         # residual SAE: dict_size = BOOST_EXPANSION * ACTIVATION_DIM
+BOOST_EXPANSION = 2         # residual SAE: dict_size = BOOST_EXPANSION * ACTIVATION_DIM
 BOOST_SPLIT = 0.6           # fraction of TIME_BUDGET for primary SAE
 WHITEN_EPS = 0.03           # soft whitening regularization (0 = no whitening)
 
