@@ -93,6 +93,34 @@ class BatchTopKSAE(nn.Module):
         if self.threshold >= 0:
             self.threshold *= scale
 
+
+class BoostedSAE(nn.Module):
+    """Wrapper combining a frozen primary SAE with a residual SAE.
+    The residual SAE reconstructs what the primary misses."""
+
+    def __init__(self, primary, residual):
+        super().__init__()
+        self.primary = primary
+        self.residual = residual
+        self.dict_size = primary.dict_size + residual.dict_size
+
+    def forward(self, x, output_features=False):
+        f1 = self.primary.encode(x, use_threshold=True)
+        x_hat1 = self.primary.decode(f1)
+        resid = x - x_hat1
+        f2 = self.residual.encode(resid, use_threshold=True)
+        x_hat2 = self.residual.decode(f2)
+        x_hat = x_hat1 + x_hat2
+        if output_features:
+            f = t.cat([f1, f2], dim=-1)
+            return x_hat, f
+        return x_hat
+
+    def scale_biases(self, scale):
+        self.primary.scale_biases(scale)
+        self.residual.scale_biases(scale)
+
+
 # ---------------------------------------------------------------------------
 # Training utilities
 # ---------------------------------------------------------------------------
@@ -140,7 +168,10 @@ def remove_gradient_parallel_to_decoder_directions(decoder_weight, decoder_grad,
 
 # Architecture
 EXPANSION = 2               # dict_size = EXPANSION * ACTIVATION_DIM
-K = 80                      # number of active features per token (average for BatchTopK)
+K = 70                      # primary SAE: active features per token
+BOOST_K = 10                # residual SAE: active features
+BOOST_EXPANSION = 1         # residual SAE: dict_size = BOOST_EXPANSION * ACTIVATION_DIM
+BOOST_SPLIT = 0.6           # fraction of TIME_BUDGET for primary SAE
 
 # Optimization
 LR = 7.54e-4                # 2x auto-LR (auto=3.77e-4 for exp=4)
@@ -172,6 +203,9 @@ def parse_args():
     p.add_argument('--warmdown-ratio', type=float, default=None, help='Override WARMDOWN_RATIO')
     p.add_argument('--tag', type=str, default='', help='Run identifier (printed in summary)')
     p.add_argument('--seed', type=int, default=42, help='Random seed')
+    p.add_argument('--boost-k', type=int, default=None, help='Residual SAE k')
+    p.add_argument('--boost-expansion', type=int, default=None, help='Residual SAE expansion')
+    p.add_argument('--boost-split', type=float, default=None, help='Primary budget fraction')
     return p.parse_args()
 
 _args = parse_args()
@@ -182,6 +216,9 @@ if _args.lr is not None: LR = _args.lr if _args.lr != 0 else None
 if _args.auxk_alpha is not None: AUXK_ALPHA = _args.auxk_alpha
 if _args.warmup_ratio is not None: WARMUP_RATIO = _args.warmup_ratio
 if _args.warmdown_ratio is not None: WARMDOWN_RATIO = _args.warmdown_ratio
+if _args.boost_k is not None: BOOST_K = _args.boost_k
+if _args.boost_expansion is not None: BOOST_EXPANSION = _args.boost_expansion
+if _args.boost_split is not None: BOOST_SPLIT = _args.boost_split
 LAYER = _args.layer if _args.layer is not None else DEFAULT_LAYER
 
 # ---------------------------------------------------------------------------
@@ -204,11 +241,19 @@ if LR is None:
     lr = 2e-4 / (DICT_SIZE / 2**14) ** 0.5
 else:
     lr = LR
-print(f"BatchTopK SAE config: layer={LAYER}, dict_size={DICT_SIZE}, k={K}, lr={lr:.6f}")
+
+PRIMARY_BUDGET = TIME_BUDGET * BOOST_SPLIT
+RESIDUAL_BUDGET = TIME_BUDGET * (1.0 - BOOST_SPLIT)
+RESIDUAL_DICT_SIZE = BOOST_EXPANSION * ACTIVATION_DIM
+residual_lr = 2e-4 / (RESIDUAL_DICT_SIZE / 2**14) ** 0.5
+
+print(f"Boosted BatchTopK SAE config:")
+print(f"  Primary: layer={LAYER}, dict={DICT_SIZE}, k={K}, lr={lr:.6f}, budget={PRIMARY_BUDGET:.0f}s")
+print(f"  Residual: dict={RESIDUAL_DICT_SIZE}, k={BOOST_K}, lr={residual_lr:.6f}, budget={RESIDUAL_BUDGET:.0f}s")
 
 sae = BatchTopKSAE(ACTIVATION_DIM, DICT_SIZE, K).to(device)
 num_params = sum(p.numel() for p in sae.parameters())
-print(f"SAE parameters: {num_params:,} ({num_params/1e6:.1f}M)")
+print(f"Primary SAE parameters: {num_params:,} ({num_params/1e6:.1f}M)")
 
 # Optimizer
 optimizer = t.optim.Adam(sae.parameters(), lr=lr, betas=(0.9, 0.999))
@@ -222,10 +267,9 @@ num_tokens_since_fired = t.zeros(DICT_SIZE, dtype=t.long, device=device)
 # Prefetch first batch
 x = next(loader).to(device=device, dtype=t.bfloat16) / norm_factor
 
-print(f"Time budget: {TIME_BUDGET}s")
 print(f"Norm factor: {norm_factor:.4f}")
 
-# Schedules (all based on progress = training_time / TIME_BUDGET)
+# Schedules (all based on progress = training_time / phase_budget)
 
 def get_lr_multiplier(progress):
     if progress < WARMUP_RATIO:
@@ -237,9 +281,10 @@ def get_lr_multiplier(progress):
         return cooldown * 1.0 + (1 - cooldown) * FINAL_LR_FRAC
 
 # ---------------------------------------------------------------------------
-# Training loop
+# Phase 1: Train primary SAE
 # ---------------------------------------------------------------------------
 
+print(f"\n=== Phase 1: Primary SAE ({PRIMARY_BUDGET:.0f}s) ===")
 t_start_training = time.time()
 smooth_l2_loss = 0
 total_training_time = 0
@@ -250,21 +295,17 @@ while True:
 
     # --- Forward pass ---
     with autocast_ctx:
-        # BatchTopK: use_threshold=False for batch-level selection during training
         f, post_relu = sae.encode(x, return_topk=True, use_threshold=False)
         x_hat = sae.decode(f)
 
-        # Reconstruction loss
         residual = x - x_hat
         l2_loss = residual.pow(2).sum(dim=-1).mean()
 
-        # Update dead feature tracking — use which features actually fired
         batch_size = x.shape[0]
         did_fire = (f != 0).any(dim=0)
         num_tokens_since_fired += batch_size
         num_tokens_since_fired[did_fire] = 0
 
-        # Auxiliary loss for dead features
         dead = num_tokens_since_fired >= DEAD_FEATURE_THRESHOLD
         n_dead = dead.sum().item()
         auxk_loss = t.tensor(0.0, device=device)
@@ -275,7 +316,7 @@ while True:
             auxk_acts, auxk_idx = auxk_latents.topk(k_aux, sorted=False)
             buf = t.zeros_like(post_relu)
             auxk_sparse = buf.scatter_(dim=-1, index=auxk_idx, src=auxk_acts)
-            x_aux = sae.decoder(auxk_sparse)  # decoder only, no bias
+            x_aux = sae.decoder(auxk_sparse)
             l2_aux = (residual.detach().float() - x_aux.float()).pow(2).sum(dim=-1).mean()
             resid_mu = residual.detach().mean(dim=0, keepdim=True)
             loss_denom = (residual.detach().float() - resid_mu.float()).pow(2).sum(dim=-1).mean()
@@ -286,7 +327,6 @@ while True:
     # --- Backward + optimizer step ---
     loss.backward()
 
-    # Gradient projection: remove component parallel to decoder directions
     if sae.decoder.weight.grad is not None:
         remove_gradient_parallel_to_decoder_directions(
             sae.decoder.weight, sae.decoder.weight.grad,
@@ -297,10 +337,8 @@ while True:
     optimizer.step()
     optimizer.zero_grad()
 
-    # Decoder norm constraint: renormalize to unit norm
     set_decoder_norm_to_unit_norm(sae.decoder.weight.data, ACTIVATION_DIM, DICT_SIZE)
 
-    # Update inference threshold via EMA
     if step > THRESHOLD_START_STEP:
         with t.no_grad():
             active = f[f > 0]
@@ -311,17 +349,14 @@ while True:
                 else:
                     sae.threshold.lerp_(min_act, 1 - THRESHOLD_BETA)
 
-    # Initialize decoder bias on first step (geometric median)
     if step == 0:
         sae.b_dec.data = geometric_median(x).to(sae.b_dec.dtype)
 
-    # LR schedule
-    progress = min(total_training_time / TIME_BUDGET, 1.0) if TIME_BUDGET > 0 else 0
+    progress = min(total_training_time / PRIMARY_BUDGET, 1.0) if PRIMARY_BUDGET > 0 else 0
     lrm = get_lr_multiplier(progress)
     for pg in optimizer.param_groups:
         pg["lr"] = lr * lrm
 
-    # Prefetch next batch
     x = next(loader).to(device=device, dtype=t.bfloat16) / norm_factor
 
     t1 = time.time()
@@ -330,29 +365,163 @@ while True:
     if step > 5:
         total_training_time += dt
 
-    # Logging
     l2_val = l2_loss.item()
     ema_beta = 0.95
     smooth_l2_loss = ema_beta * smooth_l2_loss + (1 - ema_beta) * l2_val
     debiased = smooth_l2_loss / (1 - ema_beta ** (step + 1))
     pct = 100 * progress
-    remaining = max(0, TIME_BUDGET - total_training_time)
+    remaining = max(0, PRIMARY_BUDGET - total_training_time)
 
     if step % 500 == 0:
-        print(f"step {step:06d} ({pct:.1f}%) | l2: {debiased:.4f} | auxk: {auxk_loss.item():.4f} | "
+        print(f"[primary] step {step:06d} ({pct:.1f}%) | l2: {debiased:.4f} | auxk: {auxk_loss.item():.4f} | "
               f"dead: {n_dead} | lrm: {lrm:.3f} | dt: {dt*1000:.0f}ms | remaining: {remaining:.0f}s")
 
-    # Fast fail
     if l2_val > 1e6:
         print("FAIL: loss exploded")
         exit(1)
 
     step += 1
 
-    if step > 5 and total_training_time >= TIME_BUDGET:
+    if step > 5 and total_training_time >= PRIMARY_BUDGET:
         break
 
-print(f"\nTraining done: {step} steps in {total_training_time:.1f}s")
+primary_steps = step
+primary_time = total_training_time
+print(f"[primary] Done: {primary_steps} steps in {primary_time:.1f}s")
+
+# ---------------------------------------------------------------------------
+# Phase 2: Train residual SAE on reconstruction error
+# ---------------------------------------------------------------------------
+
+print(f"\n=== Phase 2: Residual SAE ({RESIDUAL_BUDGET:.0f}s) ===")
+
+# Freeze primary
+sae.eval()
+for p in sae.parameters():
+    p.requires_grad_(False)
+
+residual_sae = BatchTopKSAE(ACTIVATION_DIM, RESIDUAL_DICT_SIZE, BOOST_K).to(device)
+residual_params = sum(p.numel() for p in residual_sae.parameters())
+print(f"Residual SAE parameters: {residual_params:,} ({residual_params/1e6:.1f}M)")
+
+residual_optimizer = t.optim.Adam(residual_sae.parameters(), lr=residual_lr, betas=(0.9, 0.999))
+residual_tokens_since_fired = t.zeros(RESIDUAL_DICT_SIZE, dtype=t.long, device=device)
+
+# Get first residual batch
+x_raw = next(loader).to(device=device, dtype=t.bfloat16) / norm_factor
+with t.no_grad():
+    x_hat_primary = sae(x_raw)
+x_resid = x_raw - x_hat_primary
+
+# Init residual decoder bias
+residual_sae.b_dec.data = geometric_median(x_resid).to(residual_sae.b_dec.dtype)
+
+smooth_l2_loss_r = 0
+total_residual_time = 0
+step_r = 0
+
+while True:
+    t0 = time.time()
+
+    with autocast_ctx:
+        f_r, post_relu_r = residual_sae.encode(x_resid, return_topk=True, use_threshold=False)
+        x_hat_r = residual_sae.decode(f_r)
+
+        residual_r = x_resid - x_hat_r
+        l2_loss_r = residual_r.pow(2).sum(dim=-1).mean()
+
+        batch_size = x_resid.shape[0]
+        did_fire_r = (f_r != 0).any(dim=0)
+        residual_tokens_since_fired += batch_size
+        residual_tokens_since_fired[did_fire_r] = 0
+
+        dead_r = residual_tokens_since_fired >= DEAD_FEATURE_THRESHOLD
+        n_dead_r = dead_r.sum().item()
+        auxk_loss_r = t.tensor(0.0, device=device)
+
+        if n_dead_r > 0 and AUXK_ALPHA > 0:
+            k_aux_r = min(ACTIVATION_DIM // 2, n_dead_r)
+            auxk_latents_r = t.where(dead_r[None], post_relu_r, -t.inf)
+            auxk_acts_r, auxk_idx_r = auxk_latents_r.topk(k_aux_r, sorted=False)
+            buf_r = t.zeros_like(post_relu_r)
+            auxk_sparse_r = buf_r.scatter_(dim=-1, index=auxk_idx_r, src=auxk_acts_r)
+            x_aux_r = residual_sae.decoder(auxk_sparse_r)
+            l2_aux_r = (residual_r.detach().float() - x_aux_r.float()).pow(2).sum(dim=-1).mean()
+            resid_mu_r = residual_r.detach().mean(dim=0, keepdim=True)
+            loss_denom_r = (residual_r.detach().float() - resid_mu_r.float()).pow(2).sum(dim=-1).mean()
+            auxk_loss_r = (l2_aux_r / loss_denom_r).nan_to_num(0.0)
+
+        loss_r = l2_loss_r + AUXK_ALPHA * auxk_loss_r
+
+    loss_r.backward()
+
+    if residual_sae.decoder.weight.grad is not None:
+        remove_gradient_parallel_to_decoder_directions(
+            residual_sae.decoder.weight, residual_sae.decoder.weight.grad,
+            ACTIVATION_DIM, RESIDUAL_DICT_SIZE,
+        )
+    t.nn.utils.clip_grad_norm_(residual_sae.parameters(), 1.0)
+
+    residual_optimizer.step()
+    residual_optimizer.zero_grad()
+
+    set_decoder_norm_to_unit_norm(residual_sae.decoder.weight.data, ACTIVATION_DIM, RESIDUAL_DICT_SIZE)
+
+    if step_r > THRESHOLD_START_STEP:
+        with t.no_grad():
+            active_r = f_r[f_r > 0]
+            if active_r.numel() > 0:
+                min_act_r = active_r.min().float()
+                if residual_sae.threshold < 0:
+                    residual_sae.threshold.fill_(min_act_r)
+                else:
+                    residual_sae.threshold.lerp_(min_act_r, 1 - THRESHOLD_BETA)
+
+    progress_r = min(total_residual_time / RESIDUAL_BUDGET, 1.0) if RESIDUAL_BUDGET > 0 else 0
+    lrm_r = get_lr_multiplier(progress_r)
+    for pg in residual_optimizer.param_groups:
+        pg["lr"] = residual_lr * lrm_r
+
+    # Get next residual batch
+    x_raw = next(loader).to(device=device, dtype=t.bfloat16) / norm_factor
+    with t.no_grad():
+        x_hat_primary = sae(x_raw)
+    x_resid = x_raw - x_hat_primary
+
+    t1 = time.time()
+    dt = t1 - t0
+    if step_r > 5:
+        total_residual_time += dt
+
+    l2_val_r = l2_loss_r.item()
+    ema_beta = 0.95
+    smooth_l2_loss_r = ema_beta * smooth_l2_loss_r + (1 - ema_beta) * l2_val_r
+    debiased_r = smooth_l2_loss_r / (1 - ema_beta ** (step_r + 1))
+    pct_r = 100 * progress_r
+    remaining_r = max(0, RESIDUAL_BUDGET - total_residual_time)
+
+    if step_r % 500 == 0:
+        print(f"[residual] step {step_r:06d} ({pct_r:.1f}%) | l2: {debiased_r:.4f} | auxk: {auxk_loss_r.item():.4f} | "
+              f"dead: {n_dead_r} | lrm: {lrm_r:.3f} | dt: {dt*1000:.0f}ms | remaining: {remaining_r:.0f}s")
+
+    if l2_val_r > 1e6:
+        print("FAIL: residual loss exploded")
+        exit(1)
+
+    step_r += 1
+    if step_r > 5 and total_residual_time >= RESIDUAL_BUDGET:
+        break
+
+residual_steps = step_r
+print(f"[residual] Done: {residual_steps} steps in {total_residual_time:.1f}s")
+
+# ---------------------------------------------------------------------------
+# Combine for evaluation
+# ---------------------------------------------------------------------------
+
+total_steps = primary_steps + residual_steps
+total_training_time = primary_time + total_residual_time
+boosted = BoostedSAE(sae, residual_sae)
 
 # ---------------------------------------------------------------------------
 # Evaluation
@@ -363,7 +532,7 @@ eval_loader = make_activation_loader(LAYER, DEVICE_BATCH_SIZE)
 
 with autocast_ctx:
     results = evaluate_sae(
-        sae, eval_loader,
+        boosted, eval_loader,
         model=model, submodule=submodule,
         device=device, norm_factor=norm_factor,
     )
@@ -388,8 +557,11 @@ print(f"cossim:                  {results.get('cossim', -1):.6f}")
 print(f"training_seconds:        {total_training_time:.1f}")
 print(f"total_seconds:           {t_end - t_start:.1f}")
 print(f"peak_vram_mb:            {peak_vram_mb:.1f}")
-print(f"num_steps:               {step}")
+print(f"num_steps:               {total_steps}")
 print(f"layer:                   {LAYER}")
-print(f"dict_size:               {DICT_SIZE}")
+print(f"dict_size:               {boosted.dict_size}")
 print(f"k:                       {K}")
 print(f"expansion:               {EXPANSION}")
+print(f"boost_k:                 {BOOST_K}")
+print(f"boost_expansion:         {BOOST_EXPANSION}")
+print(f"boost_split:             {BOOST_SPLIT}")

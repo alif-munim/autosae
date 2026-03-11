@@ -24,6 +24,11 @@ Ideas tried and conclusively rejected. Do NOT retry these without a fundamentall
 - **Result**: Catastrophic — 96% dead features, L0=5, rec=-0.21
 - **Why it fails**: PCA-subspace features are inherently correlated. BatchTopK assumes diverse features. Even with scaled-down encoder (0.1x), features collapse.
 
+### PolySAE / Polynomial decoder (exp037-038)
+- **What**: Add polynomial feature interaction terms to decoder for ~3% extra params (arXiv:2602.01322)
+- **Result**: frac_var improved negligibly (+0.001), loss_recovered catastrophically negative (-1.4 to -3.1)
+- **Why it fails**: Polynomial interactions model statistical correlations in activations, NOT computational structure. The LLM's computation through each layer is approximately linear, so nonlinear decoder terms are noise that hurts downstream fidelity while barely helping reconstruction.
+
 ### Resampling (exp006)
 - **What**: Periodically reinitialize dead features based on worst-reconstructed examples
 - **Result**: Catastrophic performance degradation
@@ -94,6 +99,11 @@ Ideas tried and conclusively rejected. Do NOT retry these without a fundamentall
 - **What**: Extended warmup beyond 1000 steps
 - **Result**: No improvement
 - **Why it fails**: 1000 steps is sufficient for this training budget
+
+### L2 weight regularization (exp037)
+- **What**: L2 penalty on encoder and decoder weights (arXiv:2603.04198)
+- **Result**: lambda=1e-10 no effect; 1e-8 slight degradation (rec 0.862); 1e-6 catastrophic (alive 0.714, rec 0.745)
+- **Why it fails**: Even moderate weight penalties degrade BatchTopK. The paper reported ~90% feature death with TopK; BatchTopK is more robust but still harmed. Weight reg conflicts with the unit-norm decoder constraint.
 
 ## Initialization
 
