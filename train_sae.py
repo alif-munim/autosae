@@ -219,7 +219,7 @@ K = 70                      # primary SAE: active features per token
 BOOST_K = 10                # residual SAE: active features
 BOOST_EXPANSION = 1         # residual SAE: dict_size = BOOST_EXPANSION * ACTIVATION_DIM
 BOOST_SPLIT = 0.6           # fraction of TIME_BUDGET for primary SAE
-WHITEN_EPS = 0.1            # soft whitening regularization (0 = no whitening)
+WHITEN_EPS = 0.03           # soft whitening regularization (0 = no whitening)
 
 # Optimization
 LR = 7.54e-4                # 2x auto-LR (auto=3.77e-4 for exp=4)
@@ -255,6 +255,7 @@ def parse_args():
     p.add_argument('--boost-expansion', type=int, default=None, help='Residual SAE expansion')
     p.add_argument('--boost-split', type=float, default=None, help='Primary budget fraction')
     p.add_argument('--whiten-eps', type=float, default=None, help='Soft whitening epsilon (0=disable)')
+    p.add_argument('--save-path', type=str, default=None, help='Save trained SAE to this path')
     return p.parse_args()
 
 _args = parse_args()
@@ -303,14 +304,12 @@ print(f"  Residual: dict={RESIDUAL_DICT_SIZE}, k={BOOST_K}, lr={residual_lr:.6f}
 if WHITEN_EPS > 0:
     print(f"  Soft whitening: eps={WHITEN_EPS}")
 
-# Compute soft whitening if enabled
+# Compute soft whitening if enabled (reuses training loader to avoid double shard loading)
 whiten_P, whiten_P_inv, whiten_mean = None, None, None
 if WHITEN_EPS > 0:
     print("Computing soft whitening matrix...")
-    whiten_loader = make_activation_loader(LAYER, DEVICE_BATCH_SIZE)
     whiten_P, whiten_P_inv, whiten_mean = compute_soft_whitening(
-        whiten_loader, device, norm_factor, eps=WHITEN_EPS)
-    del whiten_loader
+        loader, device, norm_factor, eps=WHITEN_EPS)
     print(f"  Done: {whiten_P.shape}")
 
 def apply_whiten(x):
@@ -637,3 +636,32 @@ print(f"boost_k:                 {BOOST_K}")
 print(f"boost_expansion:         {BOOST_EXPANSION}")
 print(f"boost_split:             {BOOST_SPLIT}")
 print(f"whiten_eps:              {WHITEN_EPS}")
+
+# ---------------------------------------------------------------------------
+# Save trained SAE
+# ---------------------------------------------------------------------------
+
+save_path = _args.save_path
+if save_path is None:
+    save_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"sae_layer{LAYER}.pt")
+
+t.save({
+    'config': {
+        'model_name': MODEL_NAME,
+        'activation_dim': ACTIVATION_DIM,
+        'layer': LAYER,
+        'expansion': EXPANSION,
+        'k': K,
+        'boost_k': BOOST_K,
+        'boost_expansion': BOOST_EXPANSION,
+        'boost_split': BOOST_SPLIT,
+        'whiten_eps': WHITEN_EPS,
+        'norm_factor': norm_factor,
+    },
+    'primary_state_dict': sae.state_dict(),
+    'residual_state_dict': residual_sae.state_dict(),
+    'whiten_P': whiten_P,
+    'whiten_P_inv': whiten_P_inv,
+    'whiten_mean': whiten_mean,
+}, save_path)
+print(f"Saved SAE to {save_path}")

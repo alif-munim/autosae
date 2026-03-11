@@ -1,14 +1,20 @@
 # Research Agenda — mar10
 
-## Committed config (exp039, promoted to train_sae.py)
-- **Boosted BatchTopK**: Primary (exp=2, k=70, 3 min) + Residual (exp=1, k=10, 2 min), 60% budget split
+## Committed config (exp043, promoted to train_sae.py)
+- **Soft-whitened Boosted BatchTopK**: Primary (exp=2, k=70, 3 min) + Residual (exp=1, k=10, 2 min), 60% budget split
+- Soft PCA whitening with eps=0.1 decorrelates activations before SAE
 - Combined dict_size=3456, LR=7.54e-4/auto, warmdown=0.3, auxk_alpha=1/32, dead_thresh=50K
-- Mean (8 seeds, layer 13): alive=0.992±0.006, recovered=0.933±0.008, var=0.986, L0=79.8
-- **ALL TARGETS MET BY LARGE MARGINS:** alive>0.5 (0.992), recovered>0.85 (0.933), L0 30-80 (79.8), var>0.95 (0.986)
-- **ALL 8 seeds above rec>0.85 target — worst seed (0.919) +0.034 above baseline mean**
+- Mean (8 seeds, layer 13): alive=1.000±0.000, recovered=0.950±0.002, var=0.987, L0=80.0
+- **ALL TARGETS MET BY LARGE MARGINS:** alive>0.5 (1.000), recovered>0.85 (0.950), L0 30-80 (80.0), var>0.95 (0.987)
+- **4x tighter noise band** than previous config (±0.002 vs ±0.008)
+- **Cross-layer (exp040, without whitening): 8/8 layers meet rec>0.85 AND alive>0.5**. Mean rec=0.968.
 
 ## What we've learned
-- **Boosted SAE is the latest breakthrough**: +0.048 rec (p<0.0001), +0.023 alive over single SAE
+- **Soft whitening is the latest breakthrough** (layer 13): eps=0.1 gives rec=0.950±0.002 (+0.017 over unwhitened boosted), alive=1.000 for all 8 seeds, 4x tighter noise band
+- **Why soft whitening works**: Partially decorrelates activation space. Low-variance PCA directions (subtle computational features) get moderately upweighted, high-variance directions get slightly downweighted. The SAE allocates more capacity to previously underrepresented features.
+- **Soft whitening is universally beneficial** (exp044, corrected): eps=0.1 helps ALL 8 layers. Late-layer var was already low without whitening (fundamental to those layers). Whitening slightly improves even late-layer var (+0.012 at layer 25).
+- **Optimal eps=0.03** (exp045): Marginally better than eps=0.1 for rec on layer 13 (0.955 vs 0.950). Still helps layer 25.
+- **Boosted SAE is the second breakthrough**: +0.048 rec (p<0.0001), +0.023 alive over single SAE
 - **Why boosted works**: Primary captures ~98.5% of variance but misses features critical for downstream loss. Residual targets these missed features. Even small l2 reduction (0.004→0.0036) is disproportionately important for loss_recovered.
 - **Budget split matters**: 60% primary / 40% residual. Primary needs enough time (3 min) for major features; residual has clean signal (residuals simpler than raw activations)
 - **BatchTopK is the foundational architecture**: batch-level selection eliminates alive-k tradeoff (0.505→0.868)
@@ -62,23 +68,39 @@
 - [x] exp=2 LR/k/warmdown sweep — at noise floor (035)
 - [x] Cross-layer validation exp=2 — 5/8 layers meet all targets (036)
 
-### Boosted SAE (037–039)
+### Boosted SAE (037–040)
 - [x] **Boosted SAE discovery** — rec=0.946 but L0=100 (037)
 - [x] PolySAE — dead end, polynomial terms model noise not computation (037–038)
 - [x] L2 weight reg — dead end, conflicts with decoder norm constraint (037)
 - [x] **Boosted SAE k-sweep** — k70+rk10 optimal, L0=80.0 (038)
 - [x] **Boosted SAE 8-seed validation** — rec=0.933±0.008 (p<0.0001) (039)
+- [x] **Cross-layer validation** — 8/8 layers pass, mean rec=0.968 (+0.064) (040)
+
+### Tuning & whitening (041–043)
+- [x] 3-stage boosting — dead end, insufficient per-stage budget (041)
+- [x] Data whitening (full) — rec=0.969 but var=0.318 (041)
+- [x] 50/50 split — no improvement (041)
+- [x] **Residual exp=2** — rec=0.943±0.003 (+0.010, 4 seeds) (042)
+- [x] **Soft whitening eps=0.1** — rec=0.953, var=0.987, alive=1.000 (single run, validating) (042)
+- [x] Joint training — disrupts primary (042)
+- [x] Partial whitening — broken eval (042)
+- [x] **Soft whitening 8-seed validation** — CONFIRMED: rec=0.950±0.002, alive=1.000 (043). Promoted to train_sae.py.
+
+### Cross-layer whitening (044–046)
+- [x] **Soft whitening cross-layer** — ALL 8 layers improve with whitening (corrected analysis, 044)
+- [x] **Eps sweep** — eps=0.03 optimal for L13, whitening helps L25 too (045)
+- [ ] **Original-space loss** — testing if original-space L2 loss helps (046, in progress)
 
 ## What to try next
-1. **Cross-layer validation of boosted SAE** (Mode 3): Verify boosted config generalizes across all 8 cached layers. This is the immediate priority after a major improvement.
-2. **Boosted SAE tuning**: Try different residual expansion (exp=2 vs exp=1), different budget splits (50/50 vs 70/30), or 3-stage boosting.
-3. **Contrastive auxiliary loss** (BLOCKED): Needs sequential token pairs. Would need to re-cache activations with sequence structure preserved.
-4. **Cross-model validation**: Test boosted SAE config on Qwen3.5-0.8B
-5. **Longer training budget**: 10-minute run to see if frontier shifts fundamentally
-6. **New literature search**: Look for post-2507 SAE papers with novel ideas
+1. **Update eps to 0.03**: Marginal but consistent improvement over 0.1. Promote to train_sae.py.
+2. **Soft whitening + residual exp=2**: Residual exp=2 gave +0.010 rec. Combined with soft whitening, could push further.
+3. **Multi-seed validation with eps=0.03**: Confirm the eps=0.03 improvement is real (not noise).
+4. **Longer training budget**: 10-minute run to see if frontier shifts fundamentally.
+5. **Cross-model validation**: Test soft-whitened boosted SAE on Qwen3.5-0.8B.
+6. **Contrastive auxiliary loss** (BLOCKED): Needs sequential token pairs.
 
 ## Session notes
-- **train_sae.py**: Boosted SAE config (exp039). Two-phase training with BoostedSAE wrapper.
+- **train_sae.py**: Soft-whitened boosted SAE config (exp043). Two-phase training with BoostedSAE + SoftWhitenedSAE wrappers.
 - **train_sae_exp37.py**: Experimental script with PolySAE, boosted, weight reg support. Keep for reference.
 - **Cached data artifact**: Layer 13 data in page cache → 2x steps → degraded metrics. Use exp034/039 8-seed results for layer 13 reference, not cross-layer runs.
 - **LD_PRELOAD**: Required: `export LD_PRELOAD=/opt/conda/lib/libstdc++.so.6` in launch scripts.

@@ -29,6 +29,21 @@ Ideas tried and conclusively rejected. Do NOT retry these without a fundamentall
 - **Result**: frac_var improved negligibly (+0.001), loss_recovered catastrophically negative (-1.4 to -3.1)
 - **Why it fails**: Polynomial interactions model statistical correlations in activations, NOT computational structure. The LLM's computation through each layer is approximately linear, so nonlinear decoder terms are noise that hurts downstream fidelity while barely helping reconstruction.
 
+### Joint Training (exp042)
+- **What**: Don't freeze primary SAE during residual phase — train both simultaneously with 0.1x LR for primary
+- **Result**: rec=0.924 (WORSE than frozen primary 0.933), L0=70.9
+- **Why it fails**: Joint loss signal from residual phase disrupts the primary's learned feature specialization. The primary SAE needs to be frozen for the residual SAE to learn a clean complementary signal.
+
+### Partial Whitening (exp042)
+- **What**: PCA whitening on only the bottom 25% of variance directions
+- **Result**: rec=0.564, var=0.919 — catastrophic
+- **Why it fails**: The partial transform doesn't compose correctly with scale_biases during loss_recovered evaluation. The hybrid (some dimensions whitened, others not) creates a scale mismatch.
+
+### 3-Stage Boosted SAE (exp041)
+- **What**: Primary + residual + residual-of-residual, three BatchTopK stages
+- **Result**: rec=0.902-0.910 (WORSE than 2-stage baseline 0.933)
+- **Why it fails**: 5-min budget split into 3 stages gives insufficient per-stage training time (2.4 + 1.6 + 1 min). The residual-of-residual signal is also very weak by the 3rd stage. 2-stage is the sweet spot for our budget.
+
 ### Resampling (exp006)
 - **What**: Periodically reinitialize dead features based on worst-reconstructed examples
 - **Result**: Catastrophic performance degradation
@@ -111,3 +126,8 @@ Ideas tried and conclusively rejected. Do NOT retry these without a fundamentall
 - **What**: Orthogonal initialization for encoder/decoder weights
 - **Result**: Consistent tradeoff: rec +0.036 but alive -0.105. Not a frontier shift.
 - **Why it fails**: Orthogonal features are better at reconstruction but worse at diverse coverage. Net effect is a tradeoff, not improvement.
+
+### Original-space loss with whitened encoding (exp046)
+- **What**: Train SAE in whitened space but compute L2 loss in original (un-whitened) space. Hypothesis: preserves eigenvalue weighting while benefiting from decorrelation.
+- **Result**: Layer 13: rec drops -0.009 (0.943 vs 0.952 at eps=0.03). Layer 25: negligible effect on both rec and var.
+- **Why it fails**: The benefit of soft whitening comes from EQUAL weighting of all PCA dimensions in the loss. Original-space loss reweights by eigenvalues, which undoes this benefit. The decorrelation only helps the encoder find features; the loss is what drives capacity allocation.
