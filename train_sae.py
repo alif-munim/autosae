@@ -121,6 +121,32 @@ class BoostedSAE(nn.Module):
         self.residual.scale_biases(scale)
 
 
+class SoftWhitenedSAE(nn.Module):
+    """Wraps an SAE with soft PCA whitening (regularized eigenvalue scaling)."""
+
+    def __init__(self, inner_sae, transform, inv_transform, mean):
+        super().__init__()
+        self.inner = inner_sae
+        self.register_buffer("P", transform)
+        self.register_buffer("P_inv", inv_transform)
+        self.register_buffer("mean", mean)
+        self.dict_size = inner_sae.dict_size
+
+    def forward(self, x, output_features=False):
+        z = (x - self.mean) @ self.P.T
+        if output_features:
+            z_hat, f = self.inner(z, output_features=True)
+            x_hat = z_hat @ self.P_inv.T + self.mean
+            return x_hat, f
+        z_hat = self.inner(z)
+        x_hat = z_hat @ self.P_inv.T + self.mean
+        return x_hat
+
+    def scale_biases(self, scale):
+        self.mean.data *= scale
+        self.inner.scale_biases(scale)
+
+
 # ---------------------------------------------------------------------------
 # Training utilities
 # ---------------------------------------------------------------------------
@@ -137,6 +163,27 @@ def geometric_median(points, max_iter=100, tol=1e-5):
         if t.norm(guess - prev) < tol:
             break
     return guess
+
+
+@t.no_grad()
+def compute_soft_whitening(loader, device, norm_factor, eps=0.1, n_batches=20):
+    """Compute soft PCA whitening matrix with regularized eigenvalues."""
+    all_acts = []
+    for i, batch in enumerate(loader):
+        if i >= n_batches:
+            break
+        x = batch.to(device=device, dtype=t.float32) / norm_factor
+        all_acts.append(x)
+    X = t.cat(all_acts, dim=0)
+    mean = X.mean(dim=0)
+    X_centered = X - mean
+    cov = (X_centered.T @ X_centered) / (X_centered.shape[0] - 1)
+    eigenvalues, eigenvectors = t.linalg.eigh(cov)
+    scales = 1.0 / t.sqrt(eigenvalues + eps)
+    P = (eigenvectors * scales.unsqueeze(0)).T
+    inv_scales = t.sqrt(eigenvalues + eps)
+    P_inv = eigenvectors * inv_scales.unsqueeze(0)
+    return P.to(t.bfloat16), P_inv.to(t.bfloat16), mean.to(t.bfloat16)
 
 
 @t.no_grad()
@@ -172,6 +219,7 @@ K = 70                      # primary SAE: active features per token
 BOOST_K = 10                # residual SAE: active features
 BOOST_EXPANSION = 1         # residual SAE: dict_size = BOOST_EXPANSION * ACTIVATION_DIM
 BOOST_SPLIT = 0.6           # fraction of TIME_BUDGET for primary SAE
+WHITEN_EPS = 0.1            # soft whitening regularization (0 = no whitening)
 
 # Optimization
 LR = 7.54e-4                # 2x auto-LR (auto=3.77e-4 for exp=4)
@@ -206,6 +254,7 @@ def parse_args():
     p.add_argument('--boost-k', type=int, default=None, help='Residual SAE k')
     p.add_argument('--boost-expansion', type=int, default=None, help='Residual SAE expansion')
     p.add_argument('--boost-split', type=float, default=None, help='Primary budget fraction')
+    p.add_argument('--whiten-eps', type=float, default=None, help='Soft whitening epsilon (0=disable)')
     return p.parse_args()
 
 _args = parse_args()
@@ -219,6 +268,7 @@ if _args.warmdown_ratio is not None: WARMDOWN_RATIO = _args.warmdown_ratio
 if _args.boost_k is not None: BOOST_K = _args.boost_k
 if _args.boost_expansion is not None: BOOST_EXPANSION = _args.boost_expansion
 if _args.boost_split is not None: BOOST_SPLIT = _args.boost_split
+if _args.whiten_eps is not None: WHITEN_EPS = _args.whiten_eps
 LAYER = _args.layer if _args.layer is not None else DEFAULT_LAYER
 
 # ---------------------------------------------------------------------------
@@ -250,6 +300,23 @@ residual_lr = 2e-4 / (RESIDUAL_DICT_SIZE / 2**14) ** 0.5
 print(f"Boosted BatchTopK SAE config:")
 print(f"  Primary: layer={LAYER}, dict={DICT_SIZE}, k={K}, lr={lr:.6f}, budget={PRIMARY_BUDGET:.0f}s")
 print(f"  Residual: dict={RESIDUAL_DICT_SIZE}, k={BOOST_K}, lr={residual_lr:.6f}, budget={RESIDUAL_BUDGET:.0f}s")
+if WHITEN_EPS > 0:
+    print(f"  Soft whitening: eps={WHITEN_EPS}")
+
+# Compute soft whitening if enabled
+whiten_P, whiten_P_inv, whiten_mean = None, None, None
+if WHITEN_EPS > 0:
+    print("Computing soft whitening matrix...")
+    whiten_loader = make_activation_loader(LAYER, DEVICE_BATCH_SIZE)
+    whiten_P, whiten_P_inv, whiten_mean = compute_soft_whitening(
+        whiten_loader, device, norm_factor, eps=WHITEN_EPS)
+    del whiten_loader
+    print(f"  Done: {whiten_P.shape}")
+
+def apply_whiten(x):
+    if whiten_P is not None:
+        return (x - whiten_mean) @ whiten_P.T
+    return x
 
 sae = BatchTopKSAE(ACTIVATION_DIM, DICT_SIZE, K).to(device)
 num_params = sum(p.numel() for p in sae.parameters())
@@ -265,7 +332,7 @@ model, submodule = get_model_and_submodule(LAYER, device)
 num_tokens_since_fired = t.zeros(DICT_SIZE, dtype=t.long, device=device)
 
 # Prefetch first batch
-x = next(loader).to(device=device, dtype=t.bfloat16) / norm_factor
+x = apply_whiten(next(loader).to(device=device, dtype=t.bfloat16) / norm_factor)
 
 print(f"Norm factor: {norm_factor:.4f}")
 
@@ -357,7 +424,7 @@ while True:
     for pg in optimizer.param_groups:
         pg["lr"] = lr * lrm
 
-    x = next(loader).to(device=device, dtype=t.bfloat16) / norm_factor
+    x = apply_whiten(next(loader).to(device=device, dtype=t.bfloat16) / norm_factor)
 
     t1 = time.time()
     dt = t1 - t0
@@ -407,11 +474,11 @@ print(f"Residual SAE parameters: {residual_params:,} ({residual_params/1e6:.1f}M
 residual_optimizer = t.optim.Adam(residual_sae.parameters(), lr=residual_lr, betas=(0.9, 0.999))
 residual_tokens_since_fired = t.zeros(RESIDUAL_DICT_SIZE, dtype=t.long, device=device)
 
-# Get first residual batch
-x_raw = next(loader).to(device=device, dtype=t.bfloat16) / norm_factor
+# Get first residual batch (in whitened space if whitening enabled)
+z = apply_whiten(next(loader).to(device=device, dtype=t.bfloat16) / norm_factor)
 with t.no_grad():
-    x_hat_primary = sae(x_raw)
-x_resid = x_raw - x_hat_primary
+    z_hat_primary = sae(z)
+x_resid = z - z_hat_primary
 
 # Init residual decoder bias
 residual_sae.b_dec.data = geometric_median(x_resid).to(residual_sae.b_dec.dtype)
@@ -482,11 +549,11 @@ while True:
     for pg in residual_optimizer.param_groups:
         pg["lr"] = residual_lr * lrm_r
 
-    # Get next residual batch
-    x_raw = next(loader).to(device=device, dtype=t.bfloat16) / norm_factor
+    # Get next residual batch (in whitened space if whitening enabled)
+    z = apply_whiten(next(loader).to(device=device, dtype=t.bfloat16) / norm_factor)
     with t.no_grad():
-        x_hat_primary = sae(x_raw)
-    x_resid = x_raw - x_hat_primary
+        z_hat_primary = sae(z)
+    x_resid = z - z_hat_primary
 
     t1 = time.time()
     dt = t1 - t0
@@ -522,6 +589,10 @@ print(f"[residual] Done: {residual_steps} steps in {total_residual_time:.1f}s")
 total_steps = primary_steps + residual_steps
 total_training_time = primary_time + total_residual_time
 boosted = BoostedSAE(sae, residual_sae)
+
+# Wrap with soft whitening for evaluation (so it operates on raw activations)
+if whiten_P is not None:
+    boosted = SoftWhitenedSAE(boosted, whiten_P, whiten_P_inv, whiten_mean)
 
 # ---------------------------------------------------------------------------
 # Evaluation
@@ -565,3 +636,4 @@ print(f"expansion:               {EXPANSION}")
 print(f"boost_k:                 {BOOST_K}")
 print(f"boost_expansion:         {BOOST_EXPANSION}")
 print(f"boost_split:             {BOOST_SPLIT}")
+print(f"whiten_eps:              {WHITEN_EPS}")
