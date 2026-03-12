@@ -1,6 +1,6 @@
 # AutoSAE: Autonomous SAE Research with Claude
 
-An experiment in **autonomous machine learning research**: Claude iteratively designs, runs, and analyzes Sparse Autoencoder (SAE) training experiments, guided by a [research prompt](program.md). Over 48 experiments on 8 GPUs, it improved loss recovered from **0.62 to 0.96** on Gemma 3 1B activations.
+An experiment in **autonomous machine learning research**: Claude iteratively designs, runs, and analyzes Sparse Autoencoder (SAE) training experiments, guided by a [research prompt](program.md). Over 48 experiments on 8 GPUs, it improved loss recovered from **0.68 to 0.96** on Gemma 3 1B activations.
 
 ![Training progress across experiments](progress.png)
 
@@ -15,15 +15,20 @@ Starting from a baseline TopK SAE with 99.2% dead features, the system discovere
 | Variance explained | 0.965 | 0.987 |
 | L0 (active features) | 64 | 80 |
 
-### Key techniques discovered
+### Progress
 
-| Experiment | Technique | Impact |
-|---|---|---|
-| 002-003 | Reduce expansion 16 -> 2 | alive 0.008 -> 0.969 |
-| 006-007 | Switch TopK -> BatchTopK | alive 0.505 -> 0.868 |
-| 010-011 | LR warmdown (30% of budget) | recovered +0.034 |
-| 037-039 | Boosted SAE (primary + residual) | recovered +0.048 |
-| 042-043 | Soft PCA whitening (eps=0.03) | recovered +0.017, noise 4x tighter |
+| Experiment | Technique | alive | recovered |
+|---|---|---|---|
+| 001 | Baseline TopK (expansion=16) | 0.008 | 0.620 |
+| 002-003 | Dead threshold fix, expansion 16 -> 4 | 0.547 | 0.772 |
+| 004 | 2x learning rate | 0.505 | 0.858 |
+| 006-007 | Switch to BatchTopK, tune k | 0.868 | 0.874 |
+| 010-011 | LR warmdown (30% of budget) | 0.892 | 0.908 |
+| 023-024 | Reduce expansion 4 -> 3 | 0.973 | 0.869 |
+| 033-034 | Reduce expansion 3 -> 2 | 0.969 | 0.885 |
+| 037-039 | Boosted SAE (primary + residual) | 0.992 | 0.933 |
+| 042-043 | Soft PCA whitening (eps=0.03) | 1.000 | 0.950 |
+| 047-048 | Residual SAE expansion 1 -> 2 | 1.000 | **0.960** |
 
 The final architecture is a **soft-whitened Boosted BatchTopK SAE**: a primary SAE (exp=2, k=70) trains for 60% of the budget, then a residual SAE (exp=2, k=10) trains on the reconstruction error for the remaining 40%.
 
