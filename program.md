@@ -30,7 +30,7 @@ To set up a new experiment, work with the user to:
    This caches ~92 GB total (~11.5 GB per layer) and takes ~15-30 minutes. If activations already exist for all layers, this step is skipped automatically. The **primary development layer** is layer 13 (middle layer, richest representations). Other layers are used for cross-layer validation.
 
 5. **Initialize results.tsv**: Create `results.tsv` with just the header row. The baseline will be recorded after the first run.
-6. **Initialize the knowledge directory**: `mkdir -p claude/experiments claude/literature claude/ideas` and create `CLAUDE.md` at the repo root as an index, `claude/experiments/README.md` as the master experiment log. See the "Knowledge directory" section below for details.
+6. **Initialize the knowledge directory**: `mkdir -p docs/experiments docs/literature docs/ideas` and create `CLAUDE.md` at the repo root as an index, `docs/experiments/README.md` as the master experiment log. See the "Knowledge directory" section below for details.
 7. **Confirm and go**: Confirm setup looks good.
 
 Once you get confirmation, proceed to the Research Phase.
@@ -77,11 +77,11 @@ Before running any experiments, write down a prioritized list of 5-10 things to 
 
 Organize ideas by expected impact and risk. Start with high-confidence, low-risk changes (hyperparameter tuning), then graduate to riskier architectural changes.
 
-Save your research agenda to `claude/research-agenda.md` and any literature notes to `claude/literature/`. Update `CLAUDE.md` with pointers to these files.
+Save your research agenda to `docs/research-agenda.md` and any literature notes to `docs/literature/`. Update `CLAUDE.md` with pointers to these files.
 
 ### Keeping the research agenda current
 
-`claude/research-agenda.md` is a **living document**, not a one-time brainstorm. After each experiment batch, update it:
+`docs/research-agenda.md` is a **living document**, not a one-time brainstorm. After each experiment batch, update it:
 
 - **Reference experiment results**: Link to relevant experiment reports (e.g., "Experiment 003 showed that auxk_alpha > 1/16 hurts — don't go higher"). This grounds the agenda in evidence.
 - **Move completed ideas** out of the "to try" list and into a "tried" section with a one-line outcome and link to the experiment report.
@@ -187,7 +187,7 @@ commit	frac_var_explained	l0	frac_recovered	frac_alive	peak_vram_mb	num_steps	st
 - Use 0.0/0.0000 for crashes. Status is `keep`, `discard`, or `crash`.
 - Do NOT git-commit `results.tsv` — leave it untracked.
 
-### 2. Experiment reports (`claude/experiments/`)
+### 2. Experiment reports (`docs/experiments/`)
 
 Each experiment (or batch of parallel experiments) gets a **readable markdown report** with a descriptive filename. This is the primary record of what was tried and learned.
 
@@ -229,7 +229,7 @@ What did we learn? Was the hypothesis confirmed or refuted? What does this
 suggest for next experiments? Compare against prior results.
 ```
 
-### 3. Master experiment log (`claude/experiments/README.md`)
+### 3. Master experiment log (`docs/experiments/README.md`)
 
 A single document that summarizes **all experiments** in chronological order with one paragraph each. This gives a narrative overview of the entire research trajectory — what was tried, what worked, what didn't, and how ideas evolved. Update this after every experiment batch.
 
@@ -254,15 +254,15 @@ frac_alive=0.31. Confirms that aggressive auxiliary loss helps.
 ...
 ```
 
-## Knowledge directory (`claude/`)
+## Knowledge directory (`docs/`)
 
-`claude/` is the organized knowledge base for the entire research effort. `CLAUDE.md` at the repo root is the **index file** — it must always have up-to-date pointers to everything in `claude/`.
+`docs/` is the organized knowledge base for the entire research effort. `CLAUDE.md` at the repo root is the **index file** — it must always have up-to-date pointers to everything in `docs/`.
 
 ### Structure
 
 ```
 CLAUDE.md                              # Index with pointers to everything below
-claude/
+docs/
   research-agenda.md                   # Prioritized ideas to try next
   known-issues.md                      # Bugs, artifacts, gotchas (update when discovered)
   experiments/
@@ -282,10 +282,10 @@ claude/
 ### Rules
 
 - **Always update `CLAUDE.md`** when adding or removing files. The index must stay current.
-- **Always update `claude/experiments/README.md`** after each experiment batch.
+- **Always update `docs/experiments/README.md`** after each experiment batch.
 - **Keep files focused** — one topic per file, one experiment per report.
 - **Update, don't just append** — move tested ideas from untested to the experiment report. Update the research agenda after each batch.
-- **Do not git-commit `claude/` files** — they are working documents. Only `train_sae.py` changes get committed.
+- **Do not git-commit `docs/` files** — they are working documents. Only `train_sae.py` changes get committed.
 
 ## The experiment loop
 
@@ -325,7 +325,7 @@ done
 
 6. If any run's grep output is empty, it crashed. Check `tail -n 50 /tmp/run_g${gpu}.log` for the traceback.
 7. Record results in `results.tsv` (each variant gets its own row).
-8. **Write the experiment report** to `claude/experiments/NNN-description.md` — include rationale, setup, results table, key log excerpts, and analysis. Update `claude/experiments/README.md`. For discarded experiments, also update `claude/ideas/failed.md` with the idea, result, and why it failed.
+8. **Write the experiment report** to `docs/experiments/NNN-description.md` — include rationale, setup, results table, key log excerpts, and analysis. Update `docs/experiments/README.md`. For discarded experiments, also update `docs/ideas/failed.md` with the idea, result, and why it failed.
 9. If the best variant improves on the current best:
    - Update the constants in `train_sae.py` to match the winning config
    - git commit to "bake in" the winning hyperparameters
@@ -367,7 +367,7 @@ wait
 
 6. Collect results from all logs (same grep pattern as Mode 1)
 7. Record results in `results.tsv`.
-8. **Write the experiment report** to `claude/experiments/NNN-description.md`. Update `claude/experiments/README.md`. For discarded experiments, also update `claude/ideas/failed.md` with the idea, result, and why it failed.
+8. **Write the experiment report** to `docs/experiments/NNN-description.md`. Update `docs/experiments/README.md`. For discarded experiments, also update `docs/ideas/failed.md` with the idea, result, and why it failed.
 9. If an architecture variant wins: promote it to `train_sae.py`, git commit, delete variant scripts
 10. If a sweep wins: update the constants in `train_sae.py`, git commit
 11. Delete all `train_sae_exp*.py` files after the round (win or lose)
@@ -405,7 +405,7 @@ for layer in 0 4 7 10 13 17 21 25; do
 done
 ```
 
-4. Record results in `results.tsv`. **Write the experiment report** to `claude/experiments/NNN-cross-layer-validation.md`. Update `claude/experiments/README.md`.
+4. Record results in `results.tsv`. **Write the experiment report** to `docs/experiments/NNN-cross-layer-validation.md`. Update `docs/experiments/README.md`.
 5. Check for red flags:
    - **Large variance across layers**: the config may be overfit to layer 13's activation distribution
    - **Specific layers failing**: early (0, 4) and late (21, 25) layers often need different k or expansion
@@ -460,7 +460,7 @@ Use these frameworks from the research ideation skill (`~/user-default-efs/AI-Re
 - What if you remove the decoder norm constraint?
 
 **Failure Analysis**: Where exactly does the current best model fail?
-- Review the experiment reports in `claude/experiments/` — look at training curves and analysis from prior runs
+- Review the experiment reports in `docs/experiments/` — look at training curves and analysis from prior runs
 - Check if training loss was still improving at the end (from the training logs in experiment reports)
 - Are there specific activation patterns the SAE reconstructs poorly?
 - Is frac_alive low (many dead features)?
@@ -484,7 +484,7 @@ python ~/user-default-efs/claude-scientific-skills/scientific-skills/perplexity-
   --output sae_ideas.json
 ```
 
-Read the results and look for concrete techniques you haven't tried. **Before implementing anything**, write findings to `claude/literature/arxiv-notes.md` with: paper title, arxiv ID, key idea, and which experiment will test it. Save raw search results to `claude/literature/` and update `CLAUDE.md`.
+Read the results and look for concrete techniques you haven't tried. **Before implementing anything**, write findings to `docs/literature/arxiv-notes.md` with: paper title, arxiv ID, key idea, and which experiment will test it. Save raw search results to `docs/literature/` and update `CLAUDE.md`.
 
 ### 4. Read more reference implementations
 
@@ -501,7 +501,7 @@ Before resuming the experiment loop, write down 3 concrete, specific hypotheses 
 - "Hypothesis: Switching from Adam to AdamW with weight_decay=0.01 on encoder weights will improve frac_alive from 0.38 to 0.50+ because it prevents encoder weights from growing too large, which causes feature collapse."
 - "Hypothesis: Using a cosine LR schedule instead of linear warmdown will improve frac_variance_explained by ~1% because it provides more stable optimization in the critical middle phase of training."
 
-Write these hypotheses to `claude/research-agenda.md` (update, don't just append — remove tested ideas, add new ones). Then resume the experiment loop.
+Write these hypotheses to `docs/research-agenda.md` (update, don't just append — remove tested ideas, add new ones). Then resume the experiment loop.
 
 ## Periodic Review
 
@@ -534,11 +534,11 @@ If you haven't run a Mode 3 cross-layer validation recently, now is a good time.
 ### Documentation maintenance
 
 During the periodic review, also:
-- **Update `claude/known-issues.md`** with any new bugs, artifacts, or gotchas discovered since last review
-- **Update stale reference docs** (e.g., `claude/training/hyperparameters.md`) if the current best config has changed since they were last updated
-- **Verify `claude/literature/arxiv-notes.md`** has entries for all literature searches conducted since last review
+- **Update `docs/known-issues.md`** with any new bugs, artifacts, or gotchas discovered since last review
+- **Update stale reference docs** (e.g., `docs/training/hyperparameters.md`) if the current best config has changed since they were last updated
+- **Verify `docs/literature/arxiv-notes.md`** has entries for all literature searches conducted since last review
 
-Write your review findings to a file in `claude/experiments/` (e.g., `claude/experiments/review-01.md`). Update `claude/research-agenda.md` and `CLAUDE.md` based on these findings, then resume the loop.
+Write your review findings to a file in `docs/experiments/` (e.g., `docs/experiments/review-01.md`). Update `docs/research-agenda.md` and `CLAUDE.md` based on these findings, then resume the loop.
 
 ## Ideas to explore
 

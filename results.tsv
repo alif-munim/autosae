@@ -294,3 +294,51 @@ b6c1ce0	0.9866	80.2	0.9307	0.9962	-	4988	keep	exp038 boost_70%_k60_rk20 (longer 
 b6c1ce0	0.9865	80.8	0.9423	0.9965	-	5213	keep	exp038 boost_50%_k60_rk20 (best rec in-target)
 b6c1ce0	0.9851	79.7	-1.9370	0.9939	-	4387	crash	exp038 poly_r8_fix (still broken — polynomial hurts downstream loss)
 b6c1ce0	0.9840	79.2	-3.0612	0.9939	-	2970	crash	exp038 poly_r16_fix (worse — more interaction terms = more noise)
+b6c1ce0	0.9862	79.8	0.9242	0.9878	-	4852	validate	exp039 boost70_s42
+b6c1ce0	0.9853	78.6	0.9341	0.9983	-	4943	validate	exp039 boost70_s43
+b6c1ce0	0.9855	80.2	0.9318	0.9971	-	4902	validate	exp039 boost70_s44
+b6c1ce0	0.9857	80.1	0.9307	0.9965	-	4966	validate	exp039 boost70_s45
+b6c1ce0	0.9861	79.9	0.9397	0.9810	-	4993	validate	exp039 boost70_s46
+b6c1ce0	0.9858	80.0	0.9191	0.9971	-	4950	validate	exp039 boost70_s47
+b6c1ce0	0.9862	80.1	0.9404	0.9861	-	4935	validate	exp039 boost70_s48
+b6c1ce0	0.9856	79.4	0.9404	0.9919	-	4935	validate	exp039 boost70_s49
+cf56f93	0.9930	79.4	0.9870	0.9959	-	5423	crosslayer	exp040 boosted layer0
+cf56f93	0.9935	79.5	0.9809	0.9864	-	5648	crosslayer	exp040 boosted layer4
+cf56f93	0.9949	79.6	0.9922	0.8976	-	5615	crosslayer	exp040 boosted layer7
+cf56f93	0.9929	79.1	0.9864	0.9609	-	5536	crosslayer	exp040 boosted layer10
+cf56f93	0.9867	79.7	0.9481	0.9583	-	10517	crosslayer	exp040 boosted layer13 (cached artifact)
+cf56f93	0.9563	79.4	0.9634	1.0000	-	5737	crosslayer	exp040 boosted layer17
+cf56f93	0.9061	79.2	0.9560	1.0000	-	5740	crosslayer	exp040 boosted layer21
+cf56f93	0.8187	78.5	0.9247	1.0000	-	5624	crosslayer	exp040 boosted layer25
+cf56f93	0.9861	70.8	0.9019	0.9872	-	4879	discard	exp041 3stage_k55 (3-stage boost, worse than 2-stage)
+cf56f93	0.9863	75.5	0.9100	0.9844	-	5101	discard	exp041 3stage_k60 (3-stage boost, worse than 2-stage)
+cf56f93	0.3180	79.7	0.9686	1.0000	-	5753	investigate	exp041 whiten (PCA whitening — rec=0.969 but var=0.318!)
+cf56f93	0.9865	80.3	0.9409	0.9894	-	5192	promising	exp041 resid_exp2 (residual dict=2304)
+cf56f93	0.9863	80.7	0.9365	0.9795	-	5165	discard	exp041 rk20_k60 (more residual features)
+cf56f93	0.9858	79.6	0.9335	0.9829	-	5089	baseline	exp041 split50 (50/50 budget split)
+cf56f93	-	-	-	-	-	5132	crash	exp041 primary_exp3 (silent eval crash)
+cf56f93	0.2885	69.9	0.9631	1.0000	-	5766	investigate	exp041 3stage_whiten (3-stage + whitening)
+cf56f93	0.9864	79.7	0.9418	0.9894	-	5192	validate	exp042 rexp2_s42
+cf56f93	0.9860	78.6	0.9443	0.9957	-	5192	validate	exp042 rexp2_s43
+cf56f93	0.9859	80.0	0.9461	0.9850	-	5192	validate	exp042 rexp2_s44
+cf56f93	0.9861	79.7	0.9393	0.9842	-	5192	validate	exp042 rexp2_s45
+cf56f93	0.9187	79.3	0.5638	0.9667	-	-	crash	exp042 partial_w25 (broken scale_biases)
+cf56f93	0.9866	80.0	0.9528	1.0000	-	5753	promising	exp042 soft_w01 (eps=0.1 — best rec at var>0.95!)
+cf56f93	0.9855	79.5	0.9341	0.9890	-	5753	baseline	exp042 soft_w10 (eps=1.0 — no effect)
+cf56f93	0.9858	70.9	0.9239	0.9638	-	5192	discard	exp042 joint (disrupts primary features)
+exp044_L0	0.993078	79.9	0.989754	0.993345	0	5399	keep	Soft whitened boosted (eps=0.1) layer 0
+exp044_L4	0.994103	79.5	0.984706	0.991319	0	5629	keep	Soft whitened boosted (eps=0.1) layer 4
+exp044_L7	0.995798	79.5	0.994966	0.998553	0	5660	keep	Soft whitened boosted (eps=0.1) layer 7
+exp044_L10	0.993897	79.5	0.993748	0.998264	0	6225	keep	Soft whitened boosted (eps=0.1) layer 10
+exp044_L13	0.987765	80.2	0.961688	1.000000	0	11920	keep	Soft whitened boosted (eps=0.1) layer 13
+exp044_L17	0.958698	79.0	0.967618	1.000000	0	6114	keep	Soft whitened boosted (eps=0.1) layer 17
+exp044_L21	0.907134	78.5	0.959480	1.000000	0	6111	warn	Soft whitened boosted (eps=0.1) layer 21 — var<0.95
+exp044_L25	0.830948	79.4	0.931719	1.000000	0	5813	warn	Soft whitened boosted (eps=0.1) layer 25 — var<0.95
+0a27fe3	0.987306	80.1	0.962909	1.000000	0	4634	keep	exp048: resid_exp2+whiten, seed=42, layer=13, dict=4608
+0a27fe3	0.987397	80.2	0.961905	1.000000	0	4719	keep	exp048: resid_exp2+whiten, seed=43, layer=13, dict=4608
+0a27fe3	0.987398	79.7	0.960412	1.000000	0	4618	keep	exp048: resid_exp2+whiten, seed=44, layer=13, dict=4608
+0a27fe3	0.987512	79.5	0.958942	1.000000	0	4627	keep	exp048: resid_exp2+whiten, seed=45, layer=13, dict=4608
+0a27fe3	0.987468	80.2	0.958687	1.000000	0	4629	keep	exp048: resid_exp2+whiten, seed=46, layer=13, dict=4608
+0a27fe3	0.987246	79.9	0.955052	1.000000	0	4678	keep	exp048: resid_exp2+whiten, seed=47, layer=13, dict=4608
+0a27fe3	0.987482	80.3	0.962605	1.000000	0	4675	keep	exp048: resid_exp2+whiten, seed=48, layer=13, dict=4608
+0a27fe3	0.986784	79.9	0.960284	1.000000	0	4741	keep	exp048: resid_exp2+whiten, seed=49, layer=13, dict=4608

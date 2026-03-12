@@ -80,37 +80,37 @@ Works with any HuggingFace model via `nnsight`. For models that `nnsight` can't 
 
 Core: `nnsight>=0.3.0,<0.4.0`, `torch`, `transformers`, `datasets`, `wandb`, `einops`. Managed via Poetry (`pyproject.toml`). Python 3.10+.
 
-## Detailed Documentation (claude/)
+## Detailed Documentation (docs/)
 
-The `claude/` directory contains detailed notes organized by topic:
+The `docs/` directory contains detailed notes organized by topic:
 
-- **Architecture**: [`claude/architecture/overview.md`](claude/architecture/overview.md) — training pipeline, supported architectures, evaluation metrics. [`claude/architecture/model-compatibility.md`](claude/architecture/model-compatibility.md) — nnsight workarounds, VLM loading, Qwen-specific handling.
-- **Training**: [`claude/training/hyperparameters.md`](claude/training/hyperparameters.md) — current BatchTopK configs (exp=2 candidate, exp=3 committed), cross-layer performance, key insights. [`claude/training/multi-gpu.md`](claude/training/multi-gpu.md) — parallel layer training strategy. [`claude/training/train-qwen35-script.md`](claude/training/train-qwen35-script.md) — CLI reference for `train_qwen35.py`.
-- **Benchmarks**: [`claude/benchmarks/model-comparison.md`](claude/benchmarks/model-comparison.md) — training speed comparison across Qwen3.5-0.8B, RecurrentGemma-2B, Phi-4-mini.
-- **Environment**: [`claude/environment/setup.md`](claude/environment/setup.md) — machine specs, package versions, dependency upgrade history, libstdc++ fix.
+- **Architecture**: [`docs/architecture/overview.md`](docs/architecture/overview.md) — training pipeline, supported architectures, evaluation metrics. [`docs/architecture/model-compatibility.md`](docs/architecture/model-compatibility.md) — nnsight workarounds, VLM loading, Qwen-specific handling.
+- **Training**: [`docs/training/hyperparameters.md`](docs/training/hyperparameters.md) — current BatchTopK configs (exp=2 candidate, exp=3 committed), cross-layer performance, key insights. [`docs/training/multi-gpu.md`](docs/training/multi-gpu.md) — parallel layer training strategy. [`docs/training/train-qwen35-script.md`](docs/training/train-qwen35-script.md) — CLI reference for `train_qwen35.py`.
+- **Benchmarks**: [`docs/benchmarks/model-comparison.md`](docs/benchmarks/model-comparison.md) — training speed comparison across Qwen3.5-0.8B, RecurrentGemma-2B, Phi-4-mini.
+- **Environment**: [`docs/environment/setup.md`](docs/environment/setup.md) — machine specs, package versions, dependency upgrade history, libstdc++ fix.
 
 ## Autoresearch (mar10 session)
 
-- **Experiment log**: [`claude/experiments/README.md`](claude/experiments/README.md) — master narrative of all experiments
+- **Experiment log**: [`docs/experiments/README.md`](docs/experiments/README.md) — master narrative of all experiments
 - **Experiment reports**:
-  - [`claude/experiments/001-baseline.md`](claude/experiments/001-baseline.md) — baseline TopK SAE, identified dead features as #1 problem
-  - [`claude/experiments/002-dead-threshold-and-sweep.md`](claude/experiments/002-dead-threshold-and-sweep.md) — lowered dead threshold + auxk/expansion/k sweep; expansion=8 won
-  - [`claude/experiments/003-expansion-k-sweep.md`](claude/experiments/003-expansion-k-sweep.md) — expansion 4/6/8 × k 48/64/96; expansion=4 breakthrough (alive=0.547)
-  - [`claude/experiments/004-lr-expansion-warmdown-sweep.md`](claude/experiments/004-lr-expansion-warmdown-sweep.md) — LR=2x auto achieves recovered=0.858
-  - [`claude/experiments/005-fine-lr-and-k-sweep.md`](claude/experiments/005-fine-lr-and-k-sweep.md) — diminishing returns from hyperparameter tuning
-  - [`claude/experiments/006-architecture-experiments.md`](claude/experiments/006-architecture-experiments.md) — BatchTopK breakthrough (alive=0.916), k-annealing/resampling failed
-  - [`claude/experiments/007-batchtopk-sweep.md`](claude/experiments/007-batchtopk-sweep.md) — BatchTopK k=80 meets ALL targets (alive=0.868, recovered=0.874)
-  - [`claude/experiments/008-cross-layer-validation.md`](claude/experiments/008-cross-layer-validation.md) — config generalizes across all 8 layers
-  - [`claude/experiments/009-batchtopk-expansion-k-auxk.md`](claude/experiments/009-batchtopk-expansion-k-auxk.md) — larger expansion hurts alive; k=88 alt config
-  - [`claude/experiments/010-optimizer-schedule.md`](claude/experiments/010-optimizer-schedule.md) — warmdown=0.3 breakthrough (recovered 0.874→0.908)
-  - [`claude/experiments/011-warmdown-cosine-sweep.md`](claude/experiments/011-warmdown-cosine-sweep.md) — warmdown 0.25-0.35 optimal, cosine LR promising
-  - [`claude/experiments/012-noise-and-k-sweep.md`](claude/experiments/012-noise-and-k-sweep.md) — noise: recovered ±0.023, alive ±0.034
-  - [`claude/experiments/013-training-technique-sweep.md`](claude/experiments/013-training-technique-sweep.md) — no_grad_proj, exp3/5, auxk variations
-  - [`claude/experiments/014-no-grad-proj-validation.md`](claude/experiments/014-no-grad-proj-validation.md) — no_grad_proj within noise
-  - [`claude/experiments/015-cross-layer-validation-v2.md`](claude/experiments/015-cross-layer-validation-v2.md) — warmdown=0.3 validated, layer 4: 0.622→0.845
-  - [`claude/experiments/016-layer-specific-tuning.md`](claude/experiments/016-layer-specific-tuning.md) — late layers var problem fundamental
-  - [`claude/experiments/017-jumprelu-architecture.md`](claude/experiments/017-jumprelu-architecture.md) — JumpReLU far worse than BatchTopK
-- **Research agenda**: [`claude/research-agenda.md`](claude/research-agenda.md) — prioritized ideas and next steps
-- **Literature**: [`claude/literature/arxiv-notes.md`](claude/literature/arxiv-notes.md) — paper notes with provenance (search → experiment mapping)
-- **Known issues**: [`claude/known-issues.md`](claude/known-issues.md) — bugs, artifacts, gotchas
-- **Failed ideas**: [`claude/ideas/failed.md`](claude/ideas/failed.md) — dead ends with reasons (do not retry)
+  - [`docs/experiments/001-baseline.md`](docs/experiments/001-baseline.md) — baseline TopK SAE, identified dead features as #1 problem
+  - [`docs/experiments/002-dead-threshold-and-sweep.md`](docs/experiments/002-dead-threshold-and-sweep.md) — lowered dead threshold + auxk/expansion/k sweep; expansion=8 won
+  - [`docs/experiments/003-expansion-k-sweep.md`](docs/experiments/003-expansion-k-sweep.md) — expansion 4/6/8 × k 48/64/96; expansion=4 breakthrough (alive=0.547)
+  - [`docs/experiments/004-lr-expansion-warmdown-sweep.md`](docs/experiments/004-lr-expansion-warmdown-sweep.md) — LR=2x auto achieves recovered=0.858
+  - [`docs/experiments/005-fine-lr-and-k-sweep.md`](docs/experiments/005-fine-lr-and-k-sweep.md) — diminishing returns from hyperparameter tuning
+  - [`docs/experiments/006-architecture-experiments.md`](docs/experiments/006-architecture-experiments.md) — BatchTopK breakthrough (alive=0.916), k-annealing/resampling failed
+  - [`docs/experiments/007-batchtopk-sweep.md`](docs/experiments/007-batchtopk-sweep.md) — BatchTopK k=80 meets ALL targets (alive=0.868, recovered=0.874)
+  - [`docs/experiments/008-cross-layer-validation.md`](docs/experiments/008-cross-layer-validation.md) — config generalizes across all 8 layers
+  - [`docs/experiments/009-batchtopk-expansion-k-auxk.md`](docs/experiments/009-batchtopk-expansion-k-auxk.md) — larger expansion hurts alive; k=88 alt config
+  - [`docs/experiments/010-optimizer-schedule.md`](docs/experiments/010-optimizer-schedule.md) — warmdown=0.3 breakthrough (recovered 0.874→0.908)
+  - [`docs/experiments/011-warmdown-cosine-sweep.md`](docs/experiments/011-warmdown-cosine-sweep.md) — warmdown 0.25-0.35 optimal, cosine LR promising
+  - [`docs/experiments/012-noise-and-k-sweep.md`](docs/experiments/012-noise-and-k-sweep.md) — noise: recovered ±0.023, alive ±0.034
+  - [`docs/experiments/013-training-technique-sweep.md`](docs/experiments/013-training-technique-sweep.md) — no_grad_proj, exp3/5, auxk variations
+  - [`docs/experiments/014-no-grad-proj-validation.md`](docs/experiments/014-no-grad-proj-validation.md) — no_grad_proj within noise
+  - [`docs/experiments/015-cross-layer-validation-v2.md`](docs/experiments/015-cross-layer-validation-v2.md) — warmdown=0.3 validated, layer 4: 0.622→0.845
+  - [`docs/experiments/016-layer-specific-tuning.md`](docs/experiments/016-layer-specific-tuning.md) — late layers var problem fundamental
+  - [`docs/experiments/017-jumprelu-architecture.md`](docs/experiments/017-jumprelu-architecture.md) — JumpReLU far worse than BatchTopK
+- **Research agenda**: [`docs/research-agenda.md`](docs/research-agenda.md) — prioritized ideas and next steps
+- **Literature**: [`docs/literature/arxiv-notes.md`](docs/literature/arxiv-notes.md) — paper notes with provenance (search → experiment mapping)
+- **Known issues**: [`docs/known-issues.md`](docs/known-issues.md) — bugs, artifacts, gotchas
+- **Failed ideas**: [`docs/ideas/failed.md`](docs/ideas/failed.md) — dead ends with reasons (do not retry)

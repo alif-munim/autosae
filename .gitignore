@@ -160,7 +160,22 @@ cython_debug/
 #.idea/
 dictionaries
 wandb
-experiment*
 run_experiment.sh
 nohup.out
 *.zip
+
+# Experiment artifacts
+experiments/scripts/
+experiments/launchers/
+*.pt
+*.html
+sae_*.json
+sae_test_run/
+
+# Drafts
+thread.md
+TODO_twitter_post.md
+
+# Superseded model-specific scripts
+train_gemma3.py
+train_qwen35.py
