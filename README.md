@@ -17,18 +17,17 @@ Starting from a baseline TopK SAE with 99.2% dead features, the system discovere
 
 ### Progress
 
-| Experiment | Technique | alive | recovered |
-|---|---|---|---|
-| 001 | Baseline TopK (expansion=16) | 0.008 | 0.620 |
-| 002-003 | Dead threshold fix, expansion 16 -> 4 | 0.547 | 0.772 |
-| 004 | 2x learning rate | 0.505 | 0.858 |
-| 006-007 | Switch to BatchTopK, tune k | 0.868 | 0.874 |
-| 010-011 | LR warmdown (30% of budget) | 0.892 | 0.908 |
-| 023-024 | Reduce expansion 4 -> 3 | 0.973 | 0.869 |
-| 033-034 | Reduce expansion 3 -> 2 | 0.969 | 0.885 |
-| 037-039 | Boosted SAE (primary + residual) | 0.992 | 0.933 |
-| 042-043 | Soft PCA whitening (eps=0.03) | 1.000 | 0.950 |
-| 047-048 | Residual SAE expansion 1 -> 2 | 1.000 | **0.960** |
+| # | Improvement | Exp | recovered | delta | alive | delta | What motivated it |
+|---|---|---|---|---|---|---|---|
+| 0 | Baseline TopK (expansion=16) | 001 | 0.620 | -- | 0.008 | -- | Default config from dictionary_learning library |
+| 1 | Dead threshold fix, expansion 16 -> 4 | 002-003 | 0.772 | +0.152 | 0.547 | +0.539 | 99.2% of features dead; threshold 10M was too high for 5-min budget |
+| 2 | 2x learning rate | 004 | 0.858 | +0.086 | 0.505 | -0.042 | Recovered still below 0.85 target; smaller dict allows higher LR |
+| 3 | Switch to BatchTopK, tune k | 006-007 | 0.874 | +0.016 | 0.868 | +0.363 | Alive stuck at 0.5; batch-level top-k distributes features evenly across examples |
+| 4 | LR warmdown (30% of budget) | 010-011 | 0.908 | +0.034 | 0.892 | +0.024 | Training loss still decreasing at end; LR decay squeezes out more convergence |
+| 5 | Reduce expansion 4 -> 3 -> 2 | 023-034 | 0.885 | -0.023 | 0.969 | +0.077 | Same pattern: fewer features = higher alive (0.868 -> 0.973 -> 0.969) |
+| 6 | Boosted SAE (primary + residual) | 037-039 | 0.933 | +0.048 | 0.992 | +0.023 | Stuck protocol: literature search found residual SAE idea. Train 2nd SAE on reconstruction error |
+| 7 | Soft PCA whitening (eps=0.03) | 042-043 | 0.950 | +0.017 | 1.000 | +0.008 | Full whitening gave best-ever rec (0.969) but var=0.318. Soft version gets the benefit without destroying variance |
+| 8 | Residual SAE expansion 1 -> 2 | 047-048 | **0.960** | +0.010 | 1.000 | +0.000 | Residual SAE had dead features with exp=1; more capacity needed |
 
 The final architecture is a **soft-whitened Boosted BatchTopK SAE**: a primary SAE (exp=2, k=70) trains for 60% of the budget, then a residual SAE (exp=2, k=10) trains on the reconstruction error for the remaining 40%.
 
